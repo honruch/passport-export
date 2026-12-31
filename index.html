@@ -1,0 +1,1727 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>護照批次轉 Excel 工具（本機離線處理）</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <style>
+    :root {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Noto Sans KR", "PingFang TC", "Apple SD Gothic Neo", "Malgun Gothic", "Microsoft JhengHei", sans-serif;
+    }
+    body {
+      background-color: #f4f6f9;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .safe-pb {
+      padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+    }
+    .bottom-bar-safe {
+      padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    }
+    input[type="text"], input[type="number"], select, textarea {
+      font-size: 16px;
+    }
+    @media (min-width: 768px) {
+      input[type="text"], input[type="number"], select, textarea {
+        font-size: 14px;
+      }
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+  </style>
+</head>
+<body class="min-h-screen safe-pb">
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="shield-check" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0">
+          <h1 id="txtAppTitle" class="text-sm sm:text-base font-bold text-slate-900 truncate">護照批次轉 Excel</h1>
+          <p id="txtAppSubtitle" class="text-[11px] sm:text-xs text-slate-500 truncate">純前端本機運算・支援多國護照</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="engineStatusPill" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 shrink-0">
+          <span id="engineStatusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="engineStatusText">引擎待機</span>
+        </div>
+        <select id="langSelect" aria-label="Language" class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none cursor-pointer">
+          <option value="zh">繁中</option>
+          <option value="en">EN</option>
+          <option value="ko">한국어</option>
+        </select>
+      </div>
+    </div>
+    <div class="sm:hidden px-4 pb-2 flex items-center justify-between">
+      <div id="engineStatusPillMobile" class="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
+        <span id="engineStatusDotMobile" class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+        <span id="engineStatusTextMobile">引擎待機</span>
+      </div>
+      <span id="txtMobileCountriesHint" class="text-[11px] text-slate-400">ICAO 9303 全球通用</span>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pt-4 space-y-4">
+    <!-- Privacy / Airplane Mode Tip -->
+    <section class="bg-indigo-50 border border-indigo-200 rounded-2xl p-3.5">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <i data-lucide="plane" class="w-4 h-4 text-indigo-600 mt-0.5 shrink-0"></i>
+          <div id="txtPrivacyBanner" class="text-xs sm:text-sm text-indigo-950 leading-relaxed"></div>
+        </div>
+        <button id="togglePrivacyBtn" type="button" class="text-xs text-indigo-700 font-medium whitespace-nowrap hover:underline shrink-0">
+          說明
+        </button>
+      </div>
+      <div id="privacyDetail" class="hidden mt-3 pt-3 border-t border-indigo-200/80 text-xs text-indigo-900 space-y-1.5">
+        <p id="txtPrivacyBullet1"></p>
+        <p id="txtPrivacyBullet2"></p>
+        <p id="txtPrivacyBullet3"></p>
+        <p id="txtPrivacyBullet4"></p>
+      </div>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button id="preloadEngineBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 active:scale-[0.98] transition">
+          <i data-lucide="download-cloud" class="w-3.5 h-3.5"></i>
+          <span id="preloadBtnLabel">預先載入 OCR 引擎</span>
+        </button>
+        <button id="loadSampleBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-indigo-700 border border-indigo-200 text-xs font-medium hover:bg-indigo-100/60 active:scale-[0.98] transition">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span id="txtLoadSample">載入多國範例測試</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Upload & Quick Actions -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 id="txtStep1Title" class="text-sm font-bold text-slate-900">1. 加入護照照片或 MRZ 文字</h2>
+          <p id="txtStep1Desc" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <label class="inline-flex items-center gap-2 text-xs text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200 cursor-pointer shrink-0">
+          <input id="cropModeToggle" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+          <span id="txtCropLabel">自動裁切底部 40%（較快較準）</span>
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <label for="photoInput" class="flex flex-col items-center justify-center gap-1.5 p-5 rounded-xl border-2 border-dashed border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50 cursor-pointer transition active:scale-[0.99] text-center">
+          <i data-lucide="camera" class="w-6 h-6 text-indigo-600"></i>
+          <span id="txtPhotoBtnTitle" class="text-sm font-semibold text-indigo-900">選擇護照照片（可多選）</span>
+          <span id="txtPhotoBtnSub" class="text-xs text-slate-500">JPG / PNG / HEIC</span>
+          <input id="photoInput" type="file" accept="image/*" multiple class="hidden" />
+        </label>
+
+        <button id="openMrzModalBtn" type="button" class="flex flex-col items-center justify-center gap-1.5 p-5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 cursor-pointer transition active:scale-[0.99] text-center">
+          <i data-lucide="clipboard-type" class="w-6 h-6 text-slate-700"></i>
+          <span id="txtMrzBtnTitle" class="text-sm font-semibold text-slate-900">手動貼上 MRZ 文字</span>
+          <span id="txtMrzBtnSub" class="text-xs text-slate-500">搭配手機原況文字複製兩行即可</span>
+        </button>
+      </div>
+
+      <!-- Progress bar -->
+      <div id="progressWrap" class="hidden pt-1 space-y-1.5">
+        <div class="flex items-center justify-between text-xs text-slate-600">
+          <span id="progressLabel"></span>
+          <span id="progressCount" class="font-semibold">0 / 0</span>
+        </div>
+        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+          <div id="progressBar" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Excel Template Settings (Collapsible) -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <button id="toggleTemplateBtn" type="button" class="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 transition">
+        <div class="flex items-center gap-2 min-w-0 flex-wrap">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+          <span id="txtStep2Title" class="text-sm font-bold text-slate-900 truncate">2. Excel 匯出設定（選填範本）</span>
+          <span id="presetBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 shrink-0"></span>
+          <span id="templateBadge" class="hidden text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">已載入範本</span>
+        </div>
+        <i id="templateChevron" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform shrink-0"></i>
+      </button>
+
+      <div id="templatePanel" class="hidden px-4 pb-4 pt-2 border-t border-slate-100 space-y-3">
+        <!-- Format Presets -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="txtPresetLabel" class="text-xs font-semibold text-slate-700">表格樣式：</span>
+          <button id="presetCompanyBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition"></button>
+          <button id="presetSplitBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition"></button>
+        </div>
+
+        <p id="txtStep2Desc" class="text-xs text-slate-500"></p>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="templateInput" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-medium cursor-pointer hover:bg-emerald-100 transition">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span id="txtUploadTemplate">上傳空白 Excel 範本 (.xlsx)</span>
+            <input id="templateInput" type="file" accept=".xlsx" class="hidden" />
+          </label>
+          <button id="clearTemplateBtn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs text-rose-600 hover:bg-rose-50 transition">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            <span id="txtRemoveTemplate">移除範本</span>
+          </button>
+          <span id="templateFileName" class="text-xs text-slate-500 truncate max-w-[220px]"></span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+          <label class="block">
+            <span id="txtStartRowLabel" class="text-xs font-medium text-slate-700">從第幾列開始填入</span>
+            <input id="startRowInput" type="number" min="1" value="2" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none" />
+          </label>
+          <label class="block">
+            <span id="txtSheetSelectLabel" class="text-xs font-medium text-slate-700">工作表</span>
+            <select id="sheetSelect" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="0">1</option>
+            </select>
+          </label>
+          <label class="block col-span-2 sm:col-span-2">
+            <span id="txtNationalityFmtLabel" class="text-xs font-medium text-slate-700">國籍顯示格式</span>
+            <select id="nationalityFmtSelect" class="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+              <option value="full">TAIWAN / KOREA / CHINA</option>
+              <option value="code">TWN / KOR / CHN</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-0.5">
+          <input id="copyHeaderToggle" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+          <span id="txtCopyHeaderLabel">「複製到試算表」時連標題列一起複製</span>
+        </label>
+
+        <div class="pt-2 border-t border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span id="txtMappingTitle" class="text-xs font-semibold text-slate-700">欄位對應（匯出 Excel 與複製順序）</span>
+            <button id="resetMappingBtn" type="button" class="text-[11px] text-indigo-600 hover:underline">重設預設</button>
+          </div>
+          <div id="mappingGrid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Results Header & Stats -->
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 id="txtStep3Title" class="text-sm font-bold text-slate-900">3. 辨識結果預覽與校對</h2>
+          <span id="recordCountBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">0</span>
+          <span id="warningCountBadge" class="hidden text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">0</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="addEmptyRowBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span id="txtAddEmpty">新增空白列</span>
+          </button>
+          <button id="clearAllBtn" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-medium text-rose-600 hover:bg-rose-50 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span id="txtClearAll">清空</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Subtle note about Date of Issue -->
+      <div class="flex items-start gap-2 px-3 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-amber-900">
+        <i data-lucide="info" class="w-3.5 h-3.5 text-amber-600 mt-0.5 shrink-0"></i>
+        <span id="txtIssueDateNote"></span>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+          <i data-lucide="scan-line" class="w-6 h-6"></i>
+        </div>
+        <p id="txtEmptyTitle" class="text-sm font-semibold text-slate-700">還沒有資料</p>
+        <p id="txtEmptyDesc" class="text-xs text-slate-500 mt-1"></p>
+      </div>
+
+      <!-- Records Container -->
+      <div id="recordsContainer" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <!-- Sticky Bottom Action Bar -->
+  <div class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 z-30 bottom-bar-safe">
+    <div class="max-w-5xl mx-auto px-4 pt-3 flex items-center gap-2.5">
+      <button id="copyTsvBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 active:scale-[0.98] transition disabled:opacity-40" disabled>
+        <i data-lucide="copy" class="w-4 h-4"></i>
+        <span id="txtCopyTsv">複製到試算表</span>
+      </button>
+      <button id="exportExcelBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 active:scale-[0.98] transition disabled:opacity-40" disabled>
+        <i data-lucide="file-down" class="w-4 h-4"></i>
+        <span id="txtExportExcel">匯出 Excel (.xlsx)</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Manual MRZ Paste Modal -->
+  <div id="mrzModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 sm:p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="txtMrzModalTitle" class="text-base font-bold text-slate-900">貼上 MRZ 機讀碼文字</h3>
+        <button id="closeMrzModalBtn" type="button" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p id="txtMrzModalDesc" class="text-xs text-slate-500 leading-relaxed"></p>
+      <textarea id="mrzInputArea" rows="6" placeholder="P<TWNCHEN<<DA<MING<<<<<<<<<<<<<<<<<<<<<<<<<<&#10;3000000011TWN9001016M3201012A123456789<<<<44" class="w-full mono text-xs sm:text-sm p-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none uppercase"></textarea>
+      <div class="flex items-center justify-end gap-2">
+        <button id="cancelMrzBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">取消</button>
+        <button id="parseMrzBtn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">解析並加入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Clear Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl p-5 space-y-4 shadow-xl">
+      <h3 id="txtConfirmTitle" class="text-base font-bold text-slate-900">確定清空所有資料？</h3>
+      <p id="txtConfirmDesc" class="text-xs text-slate-600"></p>
+      <div class="flex justify-end gap-2">
+        <button id="cancelClearBtn" type="button" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50">取消</button>
+        <button id="confirmClearBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">確定清空</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Preview Modal -->
+  <div id="imgPreviewModal" class="hidden fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-3 max-w-2xl w-full space-y-2 shadow-2xl">
+      <div class="flex items-center justify-between px-1">
+        <span id="imgPreviewTitle" class="text-xs font-semibold text-slate-700 truncate"></span>
+        <button id="closeImgPreviewBtn" type="button" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <img id="imgPreviewEl" src="" alt="MRZ" class="w-full h-auto rounded-lg border border-slate-200 bg-slate-50" />
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg max-w-[90vw] text-center"></div>
+
+  <script>
+    (function () {
+      const I18N = {
+        zh: {
+          htmlLang: 'zh-Hant',
+          pageTitle: '護照批次轉 Excel 工具（本機離線處理）',
+          appTitle: '護照批次轉 Excel',
+          appSubtitle: '純前端本機運算・支援多國護照',
+          mobileCountriesHint: 'ICAO 9303 全球通用',
+          engineIdle: '引擎待機',
+          engineLoading: '載入引擎中…',
+          engineReady: '已就緒（可斷網）',
+          engineError: '載入失敗',
+          privacyBanner: '<span class="font-semibold">隱私保護建議：</span>先按下方「預先載入 OCR 引擎」待顯示「<span class="font-semibold">已就緒（可斷網）</span>」後，即可開啟<span class="font-semibold">飛航模式</span>再選取真實護照照片。',
+          showDetail: '說明',
+          hideDetail: '收起',
+          privacyBullet1: '• 照片裁切、MRZ 機讀碼辨識與 Excel 產生都在手機瀏覽器記憶體內完成，沒有任何後端伺服器。',
+          privacyBullet2: '• 支援全球標準 ICAO 9303（TD3 兩行 44 碼）護照，包括台灣、韓國、日本、美國、中國、港澳、東南亞與歐洲各國（含德國 D<< 代碼）。',
+          privacyBullet3: '• 預設已套用「公司標準樣式」：英文姓名合併為同一欄（Name (ENG)），國籍顯示為 TAIWAN / KOREA / CHINA。',
+          privacyBullet4: '• 若照片反光導致 OCR 不準，可點「手動貼上 MRZ」搭配手機原況文字使用，辨識率更高。',
+          preloadBtn: '預先載入 OCR 引擎',
+          preloadLoading: '載入中…',
+          preloadModelPct: p => `載入模型 ${p}%`,
+          preloadReady: 'OCR 已就緒（可開飛航）',
+          preloadRetry: '重試載入 OCR 引擎',
+          loadSample: '載入多國範例測試',
+          step1Title: '1. 加入護照照片或 MRZ 文字',
+          step1Desc: '支援相簿多選與多國護照，自動讀取底部兩行 MRZ 機讀碼並驗證檢查碼。',
+          cropLabel: '自動裁切底部 40%（較快較準）',
+          photoBtnTitle: '選擇護照照片（可多選）',
+          photoBtnSub: 'JPG / PNG / HEIC（依瀏覽器支援）',
+          mrzBtnTitle: '手動貼上 MRZ 文字',
+          mrzBtnSub: '搭配手機「原況文字」複製兩行即可',
+          recognizing: name => `正在辨識：${name}`,
+          recognizeDone: '辨識完成',
+          step2Title: '2. Excel 匯出設定（選填範本）',
+          presetBadgeCompany: '合併全名樣式',
+          presetBadgeSplit: '分開姓與名',
+          presetLabel: '表格樣式：',
+          presetCompanyBtn: '公司標準樣式（合併英文姓名）',
+          presetSplitBtn: '分開姓與名（完整欄位）',
+          templateLoaded: '已載入範本',
+          step2Desc: '可選擇「公司標準樣式」（Name (ENG) 合併同一欄，順序對應 Rooming 表格），也可上傳空白 .xlsx 範本保留原表格框線與顏色。',
+          uploadTemplate: '上傳空白 Excel 範本 (.xlsx)',
+          removeTemplate: '移除範本',
+          startRowLabel: '從第幾列開始填入',
+          sheetSelectLabel: '工作表',
+          sheetOption: (name, idx) => `${name} (第 ${idx + 1} 張)`,
+          firstSheetDefault: '第 1 個工作表',
+          nationalityFmtLabel: '國籍匯出格式',
+          nationalityFmtFull: '英文全名（TAIWAN / KOREA / CHINA）',
+          nationalityFmtCode: '3碼代碼（TWN / KOR / CHN）',
+          copyHeaderLabel: '「複製到試算表」時連標題列一起複製',
+          mappingTitle: '欄位對應（匯出 Excel 與複製順序）',
+          resetMapping: '重設預設',
+          colOption: col => (col ? `欄 ${col}` : '略過不填'),
+          step3Title: '3. 辨識結果預覽與校對',
+          issueDateNote: '提醒：護照底部 MRZ 機讀碼本身不包含「發照日期 (Date of Issue)」，該欄位可於下方卡片手動補填（或貼進 Excel 後再補）。',
+          issueDatePlaceholder: 'MRZ無此欄，手動補填',
+          recordCount: n => `${n} 筆`,
+          warningCount: n => `${n} 筆需複查`,
+          addEmpty: '新增空白列',
+          clearAll: '清空',
+          emptyTitle: '還沒有資料',
+          emptyDesc: '上傳各國護照照片、手動貼上 MRZ，或點「載入多國範例測試」體驗。',
+          copyTsv: '複製到試算表',
+          exportExcel: '匯出 Excel (.xlsx)',
+          statusCheckError: '檢查碼異常・請核對黃框',
+          statusManualOk: '已人工確認',
+          statusVerified: '驗證通過',
+          btnConfirmOk: '確認無誤',
+          rawMrzSummary: '查看原始 MRZ 辨識文字',
+          previewTitle: (idx, name) => `第 ${idx} 筆裁切預覽：${name}`,
+          manualAddedSource: '手動新增',
+          mrzAddedSource: n => `手動貼上 MRZ #${n}`,
+          mrzModalTitle: '貼上 MRZ 機讀碼文字',
+          mrzModalDesc: '一次可貼上多筆護照底部兩行（每兩行一筆），支援全球 ICAO 9303 護照，系統會自動過濾空白與雜訊。',
+          cancel: '取消',
+          parseAndAdd: '解析並加入',
+          confirmTitle: '確定清空所有資料？',
+          confirmDesc: '這會移除畫面上所有已辨識的資料（不會影響原照片）。',
+          confirmClear: '確定清空',
+          excelSheetName: '護照資料',
+          excelFileName: stamp => `護照資料_${stamp}.xlsx`,
+          excelFilePrefix: name => `已填入_${name}`,
+          toastPreloadOk: 'OCR 引擎已載入完成，現在可開啟飛航模式！',
+          toastProcessed: (total, ok) => `已處理 ${total} 張照片（成功解析 ${ok} 筆 MRZ）`,
+          toastNoMapping: '請至少設定一個要匯出的欄位',
+          toastCopied: n => `已複製 ${n} 筆資料，直接切到試算表貼上即可！`,
+          toastCopyFail: '複製失敗，請改用「匯出 Excel」',
+          toastExportOk: n => `已匯出 Excel（共 ${n} 筆）`,
+          toastExportFail: msg => `匯出失敗：${msg}`,
+          toastTemplateOk: name => `已載入範本：${name}`,
+          toastTemplateFail: '無法讀取此 Excel 範本，請確認是 .xlsx 格式',
+          toastTemplateCleared: '已移除範本，將改用預設格式匯出',
+          toastMappingReset: '已重設欄位對應',
+          toastPresetCompany: '已切換為「公司標準樣式」（英文全名合併同一欄）',
+          toastPresetSplit: '已切換為「分開姓與名」完整欄位模式',
+          toastCleared: '已清空所有資料',
+          toastMrzTooShort: '請至少貼上兩行完整的 MRZ 機讀碼',
+          toastMrzAdded: n => `已成功解析並加入 ${n} 筆資料`,
+          toastSampleLoaded: '已載入 3 筆多國假護照範例（台 / 韓 / 日，第 3 筆模擬檢查碼異常）',
+          toastEngineMissing: '找不到 Tesseract.js，請確認網路狀態後重新整理頁面。',
+          toastExcelMissing: 'ExcelJS 尚未載入，請改用「複製到試算表」',
+          fields: {
+            fullName: 'Name (ENG)',
+            nationality: 'Nationality',
+            passportNo: 'Passport',
+            issueDate: 'Date of Issue',
+            expiryDate: 'Date of Expiry',
+            birthDate: 'Birthdate',
+            sex: 'Gender',
+            surname: '英文姓',
+            givenNames: '英文名',
+            personalNo: '身分證/個人號碼',
+            issuingCountry: '發證國'
+          },
+          sampleNames: {
+            twn: '範例_台灣(假資料).jpg',
+            kor: '範例_韓國(假資料).jpg',
+            jpn: '範例_日本(假資料).jpg'
+          }
+        },
+        en: {
+          htmlLang: 'en',
+          pageTitle: 'Passport Batch to Excel (Local & Offline)',
+          appTitle: 'Passport to Excel',
+          appSubtitle: 'Client-side OCR • Multi-country MRZ',
+          mobileCountriesHint: 'ICAO 9303 Worldwide',
+          engineIdle: 'Engine Idle',
+          engineLoading: 'Loading Engine…',
+          engineReady: 'Ready (Offline OK)',
+          engineError: 'Load Failed',
+          privacyBanner: '<span class="font-semibold">Privacy tip:</span> Tap "Preload OCR Engine" below. Once it shows <span class="font-semibold">Ready (Offline OK)</span>, turn on <span class="font-semibold">Airplane Mode</span> before selecting real passport photos.',
+          showDetail: 'Details',
+          hideDetail: 'Hide',
+          privacyBullet1: '• Image cropping, MRZ OCR, and Excel generation run strictly inside your browser memory with no backend server.',
+          privacyBullet2: '• Supports worldwide ICAO 9303 (TD3 2×44) passports, including Taiwan, South Korea, Japan, USA, China, HK/Macao, SE Asia, and Europe (incl. Germany D<< code).',
+          privacyBullet3: '• Defaults to Rooming Table style: full English name in one column (Name (ENG)) and uppercase country name (TAIWAN / KOREA / CHINA).',
+          privacyBullet4: '• If glare affects OCR, use "Paste MRZ Text" together with your phone\'s Live Text feature for higher accuracy.',
+          preloadBtn: 'Preload OCR Engine',
+          preloadLoading: 'Loading…',
+          preloadModelPct: p => `Loading model ${p}%`,
+          preloadReady: 'OCR Ready (Offline OK)',
+          preloadRetry: 'Retry OCR Engine',
+          loadSample: 'Load Multi-Country Samples',
+          step1Title: '1. Add Passport Photos or MRZ Text',
+          step1Desc: 'Multi-select photos from any country. Reads the bottom 2 MRZ lines and verifies check digits.',
+          cropLabel: 'Auto-crop bottom 40% (faster & better)',
+          photoBtnTitle: 'Select Passport Photos',
+          photoBtnSub: 'JPG / PNG / HEIC (multi-select)',
+          mrzBtnTitle: 'Paste MRZ Text',
+          mrzBtnSub: 'Copy 2 lines with Live Text / Lens',
+          recognizing: name => `Scanning: ${name}`,
+          recognizeDone: 'Done',
+          step2Title: '2. Excel Export Settings (Optional Template)',
+          presetBadgeCompany: 'Combined Name',
+          presetBadgeSplit: 'Split Name',
+          presetLabel: 'Format Preset:',
+          presetCompanyBtn: 'Rooming Table (Combined Name)',
+          presetSplitBtn: 'Split Surname / Given Names',
+          templateLoaded: 'Template Loaded',
+          step2Desc: 'Use Rooming Table style (single Name (ENG) column) or upload your blank .xlsx template to preserve formatting.',
+          uploadTemplate: 'Upload Blank Template (.xlsx)',
+          removeTemplate: 'Remove',
+          startRowLabel: 'Start Row',
+          sheetSelectLabel: 'Worksheet',
+          sheetOption: (name, idx) => `${name} (#${idx + 1})`,
+          firstSheetDefault: 'Sheet 1',
+          nationalityFmtLabel: 'Nationality Format',
+          nationalityFmtFull: 'Full Name (TAIWAN / KOREA / CHINA)',
+          nationalityFmtCode: '3-Letter Code (TWN / KOR / CHN)',
+          copyHeaderLabel: 'Include header row when copying',
+          mappingTitle: 'Column Mapping (Export & Copy Order)',
+          resetMapping: 'Reset Default',
+          colOption: col => (col ? `Col ${col}` : 'Skip'),
+          step3Title: '3. Review & Edit Results',
+          issueDateNote: 'Note: Passport MRZ lines do not contain "Date of Issue". Please fill it manually in the card below (or after pasting into Excel).',
+          issueDatePlaceholder: 'Manual input',
+          recordCount: n => `${n} items`,
+          warningCount: n => `${n} to review`,
+          addEmpty: 'Add Row',
+          clearAll: 'Clear',
+          emptyTitle: 'No records yet',
+          emptyDesc: 'Upload passport photos, paste MRZ text, or try "Load Multi-Country Samples".',
+          copyTsv: 'Copy for Sheets',
+          exportExcel: 'Export Excel (.xlsx)',
+          statusCheckError: 'Check Digit Alert • Review',
+          statusManualOk: 'Verified Manually',
+          statusVerified: 'Verified',
+          btnConfirmOk: 'Mark OK',
+          rawMrzSummary: 'View raw MRZ OCR text',
+          previewTitle: (idx, name) => `#${idx} Crop Preview: ${name}`,
+          manualAddedSource: 'Manual entry',
+          mrzAddedSource: n => `Pasted MRZ #${n}`,
+          mrzModalTitle: 'Paste MRZ Lines',
+          mrzModalDesc: 'Paste 2 lines per passport (ICAO 9303 TD3). Supports batch pasting; spaces and noise are cleaned automatically.',
+          cancel: 'Cancel',
+          parseAndAdd: 'Parse & Add',
+          confirmTitle: 'Clear all records?',
+          confirmDesc: 'This removes all parsed entries from the screen (your original photos are untouched).',
+          confirmClear: 'Clear All',
+          excelSheetName: 'Passports',
+          excelFileName: stamp => `passports_${stamp}.xlsx`,
+          excelFilePrefix: name => `filled_${name}`,
+          toastPreloadOk: 'OCR engine loaded! You can enable Airplane Mode now.',
+          toastProcessed: (total, ok) => `Processed ${total} photos (${ok} MRZ parsed)`,
+          toastNoMapping: 'Please map at least one export column',
+          toastCopied: n => `Copied ${n} rows! Paste into Sheets or Excel.`,
+          toastCopyFail: 'Copy failed, please use Export Excel',
+          toastExportOk: n => `Exported Excel (${n} rows)`,
+          toastExportFail: msg => `Export failed: ${msg}`,
+          toastTemplateOk: name => `Template loaded: ${name}`,
+          toastTemplateFail: 'Cannot read this Excel file. Ensure it is .xlsx format.',
+          toastTemplateCleared: 'Template removed; using default styling',
+          toastMappingReset: 'Column mapping reset',
+          toastPresetCompany: 'Switched to Rooming Table (Combined Name)',
+          toastPresetSplit: 'Switched to Split Surname / Given Names',
+          toastCleared: 'All records cleared',
+          toastMrzTooShort: 'Please paste at least 2 complete MRZ lines',
+          toastMrzAdded: n => `Parsed and added ${n} records`,
+          toastSampleLoaded: 'Loaded 3 fake samples (TWN / KOR / JPN; #3 simulates a check-digit alert)',
+          toastEngineMissing: 'Tesseract.js missing. Check connection and refresh.',
+          toastExcelMissing: 'ExcelJS not loaded. Use Copy for Sheets instead.',
+          fields: {
+            fullName: 'Name (ENG)',
+            nationality: 'Nationality',
+            passportNo: 'Passport',
+            issueDate: 'Date of Issue',
+            expiryDate: 'Date of Expiry',
+            birthDate: 'Birthdate',
+            sex: 'Gender',
+            surname: 'Surname',
+            givenNames: 'Given Names',
+            personalNo: 'Personal / ID No.',
+            issuingCountry: 'Issuing Country'
+          },
+          sampleNames: {
+            twn: 'sample_TWN_fake.jpg',
+            kor: 'sample_KOR_fake.jpg',
+            jpn: 'sample_JPN_fake.jpg'
+          }
+        },
+        ko: {
+          htmlLang: 'ko',
+          pageTitle: '여권 일괄 엑셀 변환 도구 (오프라인 로컬 처리)',
+          appTitle: '여권 엑셀 변환기',
+          appSubtitle: '브라우저 로컬 처리 • 다국적 여권 지원',
+          mobileCountriesHint: 'ICAO 9303 전 세계 공통',
+          engineIdle: '엔진 대기 중',
+          engineLoading: '엔진 불러오는 중…',
+          engineReady: '준비 완료 (오프라인 가능)',
+          engineError: '불러오기 실패',
+          privacyBanner: '<span class="font-semibold">개인정보 보호 팁:</span> 아래 "OCR 엔진 미리 불러오기"를 눌러 <span class="font-semibold">준비 완료</span>가 되면 <span class="font-semibold">비행기 탑승 모드</span>를 켠 후 실제 여권 사진을 선택하세요.',
+          showDetail: '설명',
+          hideDetail: '닫기',
+          privacyBullet1: '• 사진 자르기, MRZ 판독, 엑셀 생성은 모두 서버 없이 기기 브라우저 메모리에서만 처리됩니다.',
+          privacyBullet2: '• 전 세계 표준 ICAO 9303(TD3 2줄×44자) 여권을 지원합니다 (한국, 대만, 일본, 미국, 중국, 동남아, 유럽, 독일 D<< 포함).',
+          privacyBullet3: '• 기본값은 회사 표준 양식입니다: 영문 성명을 한 열(Name (ENG))로 합치고 국적을 TAIWAN / KOREA / CHINA로 표시합니다.',
+          privacyBullet4: '• 빛 반사로 인식이 잘 안 될 때는 휴대폰의 라이브 텍스트로 복사해 "MRZ 직접 붙여넣기"를 사용하세요.',
+          preloadBtn: 'OCR 엔진 미리 불러오기',
+          preloadLoading: '불러오는 중…',
+          preloadModelPct: p => `모델 불러오는 중 ${p}%`,
+          preloadReady: 'OCR 준비 완료 (비행기 모드 가능)',
+          preloadRetry: 'OCR 엔진 다시 시도',
+          loadSample: '다국적 샘플 불러오기',
+          step1Title: '1. 여권 사진 또는 MRZ 텍스트 추가',
+          step1Desc: '여러 국가의 여권 사진을 한 번에 선택하면 하단 2줄 MRZ를 읽고 검증 번호를 확인합니다.',
+          cropLabel: '하단 40% 자동 자르기 (빠르고 정확함)',
+          photoBtnTitle: '여권 사진 선택 (다중 선택)',
+          photoBtnSub: 'JPG / PNG / HEIC',
+          mrzBtnTitle: 'MRZ 직접 붙여넣기',
+          mrzBtnSub: '라이브 텍스트로 2줄 복사 후 붙여넣기',
+          recognizing: name => `인식 중: ${name}`,
+          recognizeDone: '완료',
+          step2Title: '2. 엑셀 내보내기 설정 (양식 선택)',
+          presetBadgeCompany: '전체 이름 통합',
+          presetBadgeSplit: '성/이름 분리',
+          presetLabel: '표 양식:',
+          presetCompanyBtn: '회사 표준 양식 (영문명 통합)',
+          presetSplitBtn: '성 / 이름 분리 (전체 항목)',
+          templateLoaded: '양식 적용됨',
+          step2Desc: '회사 표준 양식(Name (ENG) 단일 열)을 사용하거나 기존 빈 .xlsx 양식을 올려 서식을 유지할 수 있습니다.',
+          uploadTemplate: '빈 엑셀 양식 업로드 (.xlsx)',
+          removeTemplate: '양식 제거',
+          startRowLabel: '입력 시작 행',
+          sheetSelectLabel: '시트',
+          sheetOption: (name, idx) => `${name} (${idx + 1}번째 시트)`,
+          firstSheetDefault: '첫 번째 시트',
+          nationalityFmtLabel: '국적 표시 형식',
+          nationalityFmtFull: '영문 전체명 (TAIWAN / KOREA / CHINA)',
+          nationalityFmtCode: '3자리 코드 (TWN / KOR / CHN)',
+          copyHeaderLabel: '복사 시 제목 행 포함',
+          mappingTitle: '열 매핑 (엑셀 내보내기 및 복사 순서)',
+          resetMapping: '기본값 복원',
+          colOption: col => (col ? `${col}열` : '건너뛰기'),
+          step3Title: '3. 인식 결과 미리보기 및 수정',
+          issueDateNote: '참고: 여권 MRZ에는 "발급일(Date of Issue)" 정보가 포함되지 않습니다. 아래 카드나 엑셀에서 직접 입력해 주세요.',
+          issueDatePlaceholder: '수동 입력',
+          recordCount: n => `${n}건`,
+          warningCount: n => `${n}건 확인 필요`,
+          addEmpty: '빈 행 추가',
+          clearAll: '전체 삭제',
+          emptyTitle: '데이터가 없습니다',
+          emptyDesc: '여권 사진을 올리거나 MRZ를 붙여넣거나 "다국적 샘플 불러오기"를 눌러 보세요.',
+          copyTsv: '시트용 복사',
+          exportExcel: '엑셀 저장 (.xlsx)',
+          statusCheckError: '검증 오류 • 노란 칸 확인',
+          statusManualOk: '직접 확인됨',
+          statusVerified: '검증 통과',
+          btnConfirmOk: '이상 없음',
+          rawMrzSummary: '원본 MRZ 인식 텍스트 보기',
+          previewTitle: (idx, name) => `${idx}번 자르기 미리보기: ${name}`,
+          manualAddedSource: '직접 추가',
+          mrzAddedSource: n => `MRZ 붙여넣기 #${n}`,
+          mrzModalTitle: 'MRZ 텍스트 붙여넣기',
+          mrzModalDesc: '여권당 2줄씩 여러 건을 한 번에 붙여넣을 수 있습니다. 공백과 잡음은 자동으로 정리됩니다.',
+          cancel: '취소',
+          parseAndAdd: '분석 및 추가',
+          confirmTitle: '모든 데이터를 삭제할까요?',
+          confirmDesc: '화면에 표시된 인식 결과만 삭제되며 원본 사진에는 영향이 없습니다.',
+          confirmClear: '삭제',
+          excelSheetName: '여권정보',
+          excelFileName: stamp => `여권정보_${stamp}.xlsx`,
+          excelFilePrefix: name => `입력완료_${name}`,
+          toastPreloadOk: 'OCR 엔진 로드 완료! 이제 비행기 모드를 켜셔도 됩니다.',
+          toastProcessed: (total, ok) => `${total}장 처리 완료 (${ok}건 MRZ 분석 성공)`,
+          toastNoMapping: '최소 한 개 이상의 열을 지정해 주세요',
+          toastCopied: n => `${n}건 복사 완료! 스프레드시트에 붙여넣으세요.`,
+          toastCopyFail: '복사 실패. 엑셀 저장을 이용해 주세요.',
+          toastExportOk: n => `엑셀 저장 완료 (총 ${n}건)`,
+          toastExportFail: msg => `내보내기 실패: ${msg}`,
+          toastTemplateOk: name => `양식 불러옴: ${name}`,
+          toastTemplateFail: '엑셀 양식을 읽을 수 없습니다 (.xlsx 확인)',
+          toastTemplateCleared: '양식이 제거되어 기본 형식으로 저장됩니다',
+          toastMappingReset: '열 매핑이 초기화되었습니다',
+          toastPresetCompany: '회사 표준 양식(영문명 통합)으로 변경되었습니다',
+          toastPresetSplit: '성 / 이름 분리 모드로 변경되었습니다',
+          toastCleared: '모든 데이터가 삭제되었습니다',
+          toastMrzTooShort: '최소 2줄의 MRZ 코드를 붙여넣어 주세요',
+          toastMrzAdded: n => `${n}건 분석 및 추가 완료`,
+          toastSampleLoaded: '다국적 가상 샘플 3건 로드 (대만 / 한국 / 일본, 3번은 검증 오류 예시)',
+          toastEngineMissing: 'Tesseract.js를 찾을 수 없습니다. 새로고침해 주세요.',
+          toastExcelMissing: 'ExcelJS가 아직 로드되지 않았습니다. 시트용 복사를 이용해 주세요.',
+          fields: {
+            fullName: 'Name (ENG)',
+            nationality: 'Nationality',
+            passportNo: 'Passport',
+            issueDate: 'Date of Issue',
+            expiryDate: 'Date of Expiry',
+            birthDate: 'Birthdate',
+            sex: 'Gender',
+            surname: '영문 성',
+            givenNames: '영문 이름',
+            personalNo: '개인/주민번호',
+            issuingCountry: '발급국'
+          },
+          sampleNames: {
+            twn: '샘플_대만(가상).jpg',
+            kor: '샘플_한국(가상).jpg',
+            jpn: '샘플_일본(가상).jpg'
+          }
+        }
+      };
+
+      const COUNTRIES = {
+        TWN: { flag: '🇹🇼', zh: '台灣', en: 'Taiwan', full: 'TAIWAN', ko: '대만' },
+        KOR: { flag: '🇰🇷', zh: '韓國', en: 'South Korea', full: 'KOREA', ko: '대한민국' },
+        JPN: { flag: '🇯🇵', zh: '日本', en: 'Japan', full: 'JAPAN', ko: '일본' },
+        USA: { flag: '🇺🇸', zh: '美國', en: 'USA', full: 'USA', ko: '미국' },
+        CHN: { flag: '🇨🇳', zh: '中國', en: 'China', full: 'CHINA', ko: '중국' },
+        HKG: { flag: '🇭🇰', zh: '香港', en: 'Hong Kong', full: 'HONG KONG', ko: '홍콩' },
+        MAC: { flag: '🇲🇴', zh: '澳門', en: 'Macao', full: 'MACAO', ko: '마카오' },
+        SGP: { flag: '🇸🇬', zh: '新加坡', en: 'Singapore', full: 'SINGAPORE', ko: '싱가포르' },
+        MYS: { flag: '🇲🇾', zh: '馬來西亞', en: 'Malaysia', full: 'MALAYSIA', ko: '말레이시아' },
+        THA: { flag: '🇹🇭', zh: '泰國', en: 'Thailand', full: 'THAILAND', ko: '태국' },
+        VNM: { flag: '🇻🇳', zh: '越南', en: 'Vietnam', full: 'VIETNAM', ko: '베트남' },
+        PHL: { flag: '🇵🇭', zh: '菲律賓', en: 'Philippines', full: 'PHILIPPINES', ko: '필리핀' },
+        IDN: { flag: '🇮🇩', zh: '印尼', en: 'Indonesia', full: 'INDONESIA', ko: '인도네시아' },
+        GBR: { flag: '🇬🇧', zh: '英國', en: 'UK', full: 'UK', ko: '영국' },
+        FRA: { flag: '🇫🇷', zh: '法國', en: 'France', full: 'FRANCE', ko: '프랑스' },
+        DEU: { flag: '🇩🇪', zh: '德國', en: 'Germany', full: 'GERMANY', ko: '독일' },
+        D:   { flag: '🇩🇪', zh: '德國', en: 'Germany', full: 'GERMANY', ko: '독일' },
+        ITA: { flag: '🇮🇹', zh: '義大利', en: 'Italy', full: 'ITALY', ko: '이탈리아' },
+        ESP: { flag: '🇪🇸', zh: '西班牙', en: 'Spain', full: 'SPAIN', ko: '스페인' },
+        NLD: { flag: '🇳🇱', zh: '荷蘭', en: 'Netherlands', full: 'NETHERLANDS', ko: '네덜란드' },
+        CHE: { flag: '🇨🇭', zh: '瑞士', en: 'Switzerland', full: 'SWITZERLAND', ko: '스위스' },
+        CAN: { flag: '🇨🇦', zh: '加拿大', en: 'Canada', full: 'CANADA', ko: '캐나다' },
+        AUS: { flag: '🇦🇺', zh: '澳洲', en: 'Australia', full: 'AUSTRALIA', ko: '호주' },
+        NZL: { flag: '🇳🇿', zh: '紐西蘭', en: 'New Zealand', full: 'NEW ZEALAND', ko: '뉴질랜드' },
+        IND: { flag: '🇮🇳', zh: '印度', en: 'India', full: 'INDIA', ko: '인도' }
+      };
+
+      const FIELD_DEFS = [
+        { key: 'fullName' },
+        { key: 'nationality' },
+        { key: 'passportNo' },
+        { key: 'issueDate' },
+        { key: 'expiryDate' },
+        { key: 'birthDate' },
+        { key: 'sex' },
+        { key: 'surname' },
+        { key: 'givenNames' },
+        { key: 'personalNo' },
+        { key: 'issuingCountry' }
+      ];
+
+      const PRESET_MAPS = {
+        company: {
+          fullName: 'A',
+          nationality: 'B',
+          passportNo: 'C',
+          issueDate: 'D',
+          expiryDate: 'E',
+          birthDate: 'F',
+          sex: 'G',
+          surname: '',
+          givenNames: '',
+          personalNo: '',
+          issuingCountry: ''
+        },
+        split: {
+          fullName: '',
+          surname: 'A',
+          givenNames: 'B',
+          passportNo: 'C',
+          nationality: 'D',
+          birthDate: 'E',
+          sex: 'F',
+          expiryDate: 'G',
+          personalNo: 'H',
+          issuingCountry: 'I',
+          issueDate: ''
+        }
+      };
+
+      const COL_OPTIONS = ['', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'];
+
+      let savedLang = 'zh';
+      try {
+        const stored = localStorage.getItem('passport_excel_lang');
+        if (stored && I18N[stored]) savedLang = stored;
+      } catch (_) {}
+
+      let state = {
+        lang: savedLang,
+        preset: 'company',
+        nationalityFormat: 'full',
+        records: [],
+        templateBuffer: null,
+        templateName: '',
+        templateSheets: [],
+        columnMapping: { ...PRESET_MAPS.company },
+        worker: null,
+        workerReady: false,
+        workerLoading: false,
+        engineState: 'idle',
+        nextId: 1
+      };
+
+      function t() {
+        return I18N[state.lang] || I18N.zh;
+      }
+
+      function getFieldLabel(key) {
+        return (t().fields && t().fields[key]) || key;
+      }
+
+      function formatNationalityForExport(rawVal) {
+        const c = String(rawVal || '').toUpperCase().trim();
+        if (!c) return '';
+        if (state.nationalityFormat === 'full') {
+          const info = COUNTRIES[c];
+          if (info && info.full) return info.full;
+        }
+        return c === 'D' ? 'DEU' : c;
+      }
+
+      function getCountryDisplay(code) {
+        const c = String(code || '').toUpperCase().trim();
+        if (!c) return '';
+        const info = COUNTRIES[c];
+        if (!info) return `🌐 ${c}`;
+        return `${info.flag} ${info[state.lang] || info.en} (${c === 'D' ? 'DEU' : c})`;
+      }
+
+      function applyPreset(presetName, silent) {
+        state.preset = presetName;
+        state.columnMapping = { ...PRESET_MAPS[presetName] };
+        if (presetName === 'company') {
+          state.nationalityFormat = 'full';
+          $('nationalityFmtSelect').value = 'full';
+        } else {
+          state.nationalityFormat = 'code';
+          $('nationalityFmtSelect').value = 'code';
+        }
+        updatePresetUI();
+        renderMapping();
+        renderRecords();
+        if (!silent) {
+          showToast(presetName === 'company' ? t().toastPresetCompany : t().toastPresetSplit);
+        }
+      }
+
+      function updatePresetUI() {
+        const s = t();
+        $('presetBadge').textContent = state.preset === 'company' ? s.presetBadgeCompany : s.presetBadgeSplit;
+        const cBtn = $('presetCompanyBtn');
+        const sBtn = $('presetSplitBtn');
+        const activeCls = 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-indigo-600 text-white border-indigo-600';
+        const idleCls = 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
+        cBtn.className = state.preset === 'company' ? activeCls : idleCls;
+        sBtn.className = state.preset === 'split' ? activeCls : idleCls;
+      }
+
+      const $ = id => document.getElementById(id);
+
+      let toastTimer = null;
+      function showToast(msg, duration = 2700) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), duration);
+      }
+
+      function setEngineStatus(status, customText) {
+        state.engineState = status;
+        const s = t();
+        const text = customText || (
+          status === 'loading' ? s.engineLoading :
+          status === 'ready' ? s.engineReady :
+          status === 'error' ? s.engineError : s.engineIdle
+        );
+
+        const configs = [
+          { pill: $('engineStatusPill'), dot: $('engineStatusDot'), label: $('engineStatusText'), base: 'hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium shrink-0', dotBase: 'w-2 h-2 rounded-full' },
+          { pill: $('engineStatusPillMobile'), dot: $('engineStatusDotMobile'), label: $('engineStatusTextMobile'), base: 'flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium', dotBase: 'w-1.5 h-1.5 rounded-full' }
+        ];
+
+        configs.forEach(cfg => {
+          cfg.pill.className = cfg.base;
+          cfg.dot.className = cfg.dotBase;
+          if (status === 'loading') {
+            cfg.pill.classList.add('bg-amber-100', 'text-amber-800');
+            cfg.dot.classList.add('bg-amber-500', 'animate-pulse');
+          } else if (status === 'ready') {
+            cfg.pill.classList.add('bg-emerald-100', 'text-emerald-800');
+            cfg.dot.classList.add('bg-emerald-500');
+          } else if (status === 'error') {
+            cfg.pill.classList.add('bg-rose-100', 'text-rose-800');
+            cfg.dot.classList.add('bg-rose-500');
+          } else {
+            cfg.pill.classList.add('bg-slate-100', 'text-slate-600');
+            cfg.dot.classList.add('bg-slate-400');
+          }
+          cfg.label.textContent = text;
+        });
+      }
+
+      function applyLanguage() {
+        const s = t();
+        document.documentElement.lang = s.htmlLang;
+        document.title = s.pageTitle;
+        $('langSelect').value = state.lang;
+
+        $('txtAppTitle').textContent = s.appTitle;
+        $('txtAppSubtitle').textContent = s.appSubtitle;
+        $('txtMobileCountriesHint').textContent = s.mobileCountriesHint;
+        $('txtPrivacyBanner').innerHTML = s.privacyBanner;
+        $('togglePrivacyBtn').textContent = $('privacyDetail').classList.contains('hidden') ? s.showDetail : s.hideDetail;
+        $('txtPrivacyBullet1').textContent = s.privacyBullet1;
+        $('txtPrivacyBullet2').textContent = s.privacyBullet2;
+        $('txtPrivacyBullet3').textContent = s.privacyBullet3;
+        $('txtPrivacyBullet4').textContent = s.privacyBullet4;
+
+        if (state.workerReady) $('preloadBtnLabel').textContent = s.preloadReady;
+        else if (state.workerLoading) $('preloadBtnLabel').textContent = s.preloadLoading;
+        else if (state.engineState === 'error') $('preloadBtnLabel').textContent = s.preloadRetry;
+        else $('preloadBtnLabel').textContent = s.preloadBtn;
+
+        $('txtLoadSample').textContent = s.loadSample;
+        $('txtStep1Title').textContent = s.step1Title;
+        $('txtStep1Desc').textContent = s.step1Desc;
+        $('txtCropLabel').textContent = s.cropLabel;
+        $('txtPhotoBtnTitle').textContent = s.photoBtnTitle;
+        $('txtPhotoBtnSub').textContent = s.photoBtnSub;
+        $('txtMrzBtnTitle').textContent = s.mrzBtnTitle;
+        $('txtMrzBtnSub').textContent = s.mrzBtnSub;
+        $('txtStep2Title').textContent = s.step2Title;
+        $('txtPresetLabel').textContent = s.presetLabel;
+        $('presetCompanyBtn').textContent = s.presetCompanyBtn;
+        $('presetSplitBtn').textContent = s.presetSplitBtn;
+        $('templateBadge').textContent = s.templateLoaded;
+        $('txtStep2Desc').textContent = s.step2Desc;
+        $('txtUploadTemplate').textContent = s.uploadTemplate;
+        $('txtRemoveTemplate').textContent = s.removeTemplate;
+        $('txtStartRowLabel').textContent = s.startRowLabel;
+        $('txtSheetSelectLabel').textContent = s.sheetSelectLabel;
+        $('txtNationalityFmtLabel').textContent = s.nationalityFmtLabel;
+        const nSelect = $('nationalityFmtSelect');
+        nSelect.options[0].textContent = s.nationalityFmtFull;
+        nSelect.options[1].textContent = s.nationalityFmtCode;
+        nSelect.value = state.nationalityFormat;
+        $('txtCopyHeaderLabel').textContent = s.copyHeaderLabel;
+        $('txtMappingTitle').textContent = s.mappingTitle;
+        $('resetMappingBtn').textContent = s.resetMapping;
+        $('txtStep3Title').textContent = s.step3Title;
+        $('txtIssueDateNote').textContent = s.issueDateNote;
+        $('txtAddEmpty').textContent = s.addEmpty;
+        $('txtClearAll').textContent = s.clearAll;
+        $('txtEmptyTitle').textContent = s.emptyTitle;
+        $('txtEmptyDesc').textContent = s.emptyDesc;
+        $('txtCopyTsv').textContent = s.copyTsv;
+        $('txtExportExcel').textContent = s.exportExcel;
+        $('txtMrzModalTitle').textContent = s.mrzModalTitle;
+        $('txtMrzModalDesc').textContent = s.mrzModalDesc;
+        $('cancelMrzBtn').textContent = s.cancel;
+        $('parseMrzBtn').textContent = s.parseAndAdd;
+        $('txtConfirmTitle').textContent = s.confirmTitle;
+        $('txtConfirmDesc').textContent = s.confirmDesc;
+        $('cancelClearBtn').textContent = s.cancel;
+        $('confirmClearBtn').textContent = s.confirmClear;
+
+        const sheetSelect = $('sheetSelect');
+        const prevVal = sheetSelect.value;
+        sheetSelect.innerHTML = '';
+        if (state.templateSheets.length) {
+          state.templateSheets.forEach(sh => {
+            const opt = document.createElement('option');
+            opt.value = String(sh.idx);
+            opt.textContent = s.sheetOption(sh.name, sh.idx);
+            sheetSelect.appendChild(opt);
+          });
+          sheetSelect.value = prevVal || '0';
+        } else {
+          const opt = document.createElement('option');
+          opt.value = '0';
+          opt.textContent = s.firstSheetDefault;
+          sheetSelect.appendChild(opt);
+        }
+
+        updatePresetUI();
+        setEngineStatus(state.engineState);
+        renderMapping();
+        renderRecords();
+      }
+
+      async function ensureWorker() {
+        if (state.workerReady && state.worker) return state.worker;
+        if (state.workerLoading) {
+          while (state.workerLoading) {
+            await new Promise(r => setTimeout(r, 150));
+          }
+          if (state.workerReady) return state.worker;
+          throw new Error(t().engineError);
+        }
+        if (typeof Tesseract === 'undefined') {
+          setEngineStatus('error');
+          throw new Error(t().toastEngineMissing);
+        }
+
+        state.workerLoading = true;
+        setEngineStatus('loading');
+        $('preloadEngineBtn').disabled = true;
+        $('preloadBtnLabel').textContent = t().preloadLoading;
+
+        try {
+          const worker = await Tesseract.createWorker('eng', 1, {
+            logger: m => {
+              if (m.status === 'loading language traineddata' && typeof m.progress === 'number') {
+                $('preloadBtnLabel').textContent = t().preloadModelPct(Math.round(m.progress * 100));
+              }
+            }
+          });
+          await worker.setParameters({
+            tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
+            tessedit_pageseg_mode: '6'
+          });
+          state.worker = worker;
+          state.workerReady = true;
+          state.workerLoading = false;
+          setEngineStatus('ready');
+          $('preloadBtnLabel').textContent = t().preloadReady;
+          $('preloadEngineBtn').classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+          $('preloadEngineBtn').classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+          showToast(t().toastPreloadOk);
+          return worker;
+        } catch (err) {
+          state.workerLoading = false;
+          setEngineStatus('error');
+          $('preloadEngineBtn').disabled = false;
+          $('preloadBtnLabel').textContent = t().preloadRetry;
+          throw err;
+        }
+      }
+
+      function charValue(c) {
+        if (c >= '0' && c <= '9') return c.charCodeAt(0) - 48;
+        if (c >= 'A' && c <= 'Z') return c.charCodeAt(0) - 55;
+        return 0;
+      }
+
+      function computeCheckDigit(str) {
+        const weights = [7, 3, 1];
+        let sum = 0;
+        for (let i = 0; i < str.length; i++) sum += charValue(str[i]) * weights[i % 3];
+        return String(sum % 10);
+      }
+
+      function formatMrzDate(yymmdd, type) {
+        if (!/^\d{6}$/.test(yymmdd)) return yymmdd.replace(/</g, '');
+        const yy = parseInt(yymmdd.slice(0, 2), 10);
+        const mm = yymmdd.slice(2, 4);
+        const dd = yymmdd.slice(4, 6);
+        const currentYear2 = new Date().getFullYear() % 100;
+        const yyyy = type === 'birth'
+          ? (yy > currentYear2 ? 1900 + yy : 2000 + yy)
+          : (yy >= currentYear2 - 20 ? 2000 + yy : 2100 + yy);
+        return `${yyyy}-${mm}-${dd}`;
+      }
+
+      function normalizeCountryCode(raw) {
+        const c = String(raw || '').replace(/</g, '').trim().toUpperCase();
+        return c === 'D' ? 'DEU' : c;
+      }
+
+      function parseTD3(line1Raw, line2Raw) {
+        const clean = s => String(s || '')
+          .toUpperCase()
+          .replace(/«/g, '<')
+          .replace(/[|!]/g, 'I')
+          .replace(/[^A-Z0-9<]/g, '');
+
+        const l1 = clean(line1Raw).padEnd(44, '<').slice(0, 44);
+        const l2 = clean(line2Raw).padEnd(44, '<').slice(0, 44);
+
+        const issuingCountry = normalizeCountryCode(l1.slice(2, 5));
+        const namePart = l1.slice(5, 44);
+        const nameSplit = namePart.split('<<');
+        const surname = (nameSplit[0] || '').replace(/</g, ' ').trim();
+        const givenNames = (nameSplit.slice(1).join(' ') || '').replace(/</g, ' ').replace(/\s+/g, ' ').trim();
+        const fullName = [surname, givenNames].filter(Boolean).join(' ');
+
+        const passportNoRaw = l2.slice(0, 9);
+        const passportCheck = l2[9];
+        const nationality = normalizeCountryCode(l2.slice(10, 13));
+        const birthRaw = l2.slice(13, 19);
+        const birthCheck = l2[19];
+        const sexRaw = l2[20];
+        const sex = sexRaw === 'M' || sexRaw === 'F' ? sexRaw : (sexRaw === '<' ? 'X' : sexRaw);
+        const expiryRaw = l2.slice(21, 27);
+        const expiryCheck = l2[27];
+        const personalRaw = l2.slice(28, 42);
+        const personalCheck = l2[42];
+
+        const invalidFields = [];
+        if (computeCheckDigit(passportNoRaw) !== passportCheck) invalidFields.push('passportNo');
+        if (computeCheckDigit(birthRaw) !== birthCheck) invalidFields.push('birthDate');
+        if (computeCheckDigit(expiryRaw) !== expiryCheck) invalidFields.push('expiryDate');
+        const cleanedPersonal = personalRaw.replace(/</g, '').trim();
+        if (cleanedPersonal && personalCheck !== '<' && computeCheckDigit(personalRaw) !== personalCheck) {
+          invalidFields.push('personalNo');
+        }
+        if (!l1.startsWith('P') && !surname) invalidFields.push('fullName');
+
+        return {
+          issuingCountry,
+          surname,
+          givenNames,
+          fullName,
+          passportNo: passportNoRaw.replace(/</g, '').trim(),
+          nationality,
+          birthDate: formatMrzDate(birthRaw, 'birth'),
+          issueDate: '',
+          sex,
+          expiryDate: formatMrzDate(expiryRaw, 'expiry'),
+          personalNo: cleanedPersonal,
+          rawMrz: `${l1}\n${l2}`,
+          invalidFields
+        };
+      }
+
+      function extractMrzLines(text) {
+        const rawLines = String(text || '')
+          .toUpperCase()
+          .replace(/«/g, '<')
+          .split(/\r?\n/)
+          .map(l => l.replace(/\s+/g, '').replace(/[^A-Z0-9<]/g, ''))
+          .filter(l => l.length >= 28);
+
+        if (rawLines.length < 2) return null;
+        for (let i = 0; i < rawLines.length - 1; i++) {
+          const a = rawLines[i];
+          const b = rawLines[i + 1];
+          if (/^P[A-Z<]/.test(a) && b.length >= 30) return [a, b];
+        }
+        return [rawLines[rawLines.length - 2], rawLines[rawLines.length - 1]];
+      }
+
+      function preprocessImage(file, cropBottom) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          const url = URL.createObjectURL(file);
+          img.onload = () => {
+            try {
+              const canvas = document.createElement('canvas');
+              const ctx = canvas.getContext('2d');
+              const sy = cropBottom ? Math.floor(img.height * 0.6) : 0;
+              const sh = cropBottom ? Math.ceil(img.height * 0.4) : img.height;
+              const scale = Math.min(1.5, Math.max(1, 1400 / img.width));
+              canvas.width = Math.round(img.width * scale);
+              canvas.height = Math.round(sh * scale);
+
+              ctx.drawImage(img, 0, sy, img.width, sh, 0, 0, canvas.width, canvas.height);
+              const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const d = imageData.data;
+              for (let i = 0; i < d.length; i += 4) {
+                let gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                gray = Math.max(0, Math.min(255, (gray - 128) * 1.45 + 128));
+                d[i] = d[i + 1] = d[i + 2] = gray;
+              }
+              ctx.putImageData(imageData, 0, 0);
+              const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+              URL.revokeObjectURL(url);
+              resolve(dataUrl);
+            } catch (err) {
+              URL.revokeObjectURL(url);
+              reject(err);
+            }
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error(file.name));
+          };
+          img.src = url;
+        });
+      }
+
+      function addRecord(data) {
+        const surname = data.surname || '';
+        const givenNames = data.givenNames || '';
+        const fullName = data.fullName || [surname, givenNames].filter(Boolean).join(' ');
+        state.records.push({
+          id: state.nextId++,
+          sourceName: data.sourceName || t().manualAddedSource,
+          issuingCountry: data.issuingCountry || '',
+          surname,
+          givenNames,
+          fullName,
+          passportNo: data.passportNo || '',
+          nationality: data.nationality || '',
+          birthDate: data.birthDate || '',
+          issueDate: data.issueDate || '',
+          sex: data.sex || '',
+          expiryDate: data.expiryDate || '',
+          personalNo: data.personalNo || '',
+          rawMrz: data.rawMrz || '',
+          previewUrl: data.previewUrl || '',
+          invalidFields: Array.isArray(data.invalidFields) ? data.invalidFields : [],
+          manualVerified: false
+        });
+      }
+
+      async function handlePhotos(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+
+        $('progressWrap').classList.remove('hidden');
+        $('progressCount').textContent = `0 / ${files.length}`;
+        $('progressBar').style.width = '0%';
+
+        let worker;
+        try {
+          worker = await ensureWorker();
+        } catch (err) {
+          showToast(err.message || t().engineError, 3500);
+          $('progressWrap').classList.add('hidden');
+          return;
+        }
+
+        const cropBottom = $('cropModeToggle').checked;
+        let successCount = 0;
+
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          $('progressLabel').textContent = t().recognizing(file.name);
+          try {
+            const processedUrl = await preprocessImage(file, cropBottom);
+            const result = await worker.recognize(processedUrl);
+            const lines = extractMrzLines(result.data.text || '');
+            if (lines) {
+              const parsed = parseTD3(lines[0], lines[1]);
+              addRecord({ ...parsed, sourceName: file.name, previewUrl: processedUrl });
+              successCount++;
+            } else {
+              addRecord({
+                sourceName: file.name,
+                rawMrz: (result.data.text || '').trim().slice(0, 120),
+                previewUrl: processedUrl,
+                invalidFields: ['passportNo', 'birthDate', 'expiryDate']
+              });
+            }
+          } catch (_) {
+            addRecord({
+              sourceName: file.name,
+              invalidFields: ['passportNo', 'birthDate', 'expiryDate']
+            });
+          }
+
+          $('progressCount').textContent = `${i + 1} / ${files.length}`;
+          $('progressBar').style.width = `${Math.round(((i + 1) / files.length) * 100)}%`;
+          renderRecords();
+        }
+
+        $('progressLabel').textContent = t().recognizeDone;
+        setTimeout(() => $('progressWrap').classList.add('hidden'), 1500);
+        showToast(t().toastProcessed(files.length, successCount));
+        $('photoInput').value = '';
+      }
+
+      function renderMapping() {
+        const s = t();
+        const grid = $('mappingGrid');
+        grid.innerHTML = '';
+        FIELD_DEFS.forEach(f => {
+          const wrap = document.createElement('label');
+          wrap.className = 'block';
+          const span = document.createElement('span');
+          span.className = 'text-[11px] font-medium text-slate-600 block mb-1 truncate';
+          span.textContent = getFieldLabel(f.key);
+          const select = document.createElement('select');
+          select.className = 'w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-indigo-500 outline-none';
+          COL_OPTIONS.forEach(col => {
+            const opt = document.createElement('option');
+            opt.value = col;
+            opt.textContent = s.colOption(col);
+            if (state.columnMapping[f.key] === col) opt.selected = true;
+            select.appendChild(opt);
+          });
+          select.addEventListener('change', () => {
+            state.columnMapping[f.key] = select.value;
+          });
+          wrap.appendChild(span);
+          wrap.appendChild(select);
+          grid.appendChild(wrap);
+        });
+      }
+
+      function updateSummary() {
+        const s = t();
+        const count = state.records.length;
+        const warnCount = state.records.filter(r => !r.manualVerified && r.invalidFields.length > 0).length;
+
+        $('recordCountBadge').textContent = s.recordCount(count);
+        if (warnCount > 0) {
+          $('warningCountBadge').textContent = s.warningCount(warnCount);
+          $('warningCountBadge').classList.remove('hidden');
+        } else {
+          $('warningCountBadge').classList.add('hidden');
+        }
+
+        $('emptyState').classList.toggle('hidden', count > 0);
+        $('clearAllBtn').classList.toggle('hidden', count === 0);
+        $('copyTsvBtn').disabled = count === 0;
+        $('exportExcelBtn').disabled = count === 0;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getVisibleCardFields() {
+        if (state.preset === 'company') {
+          return ['fullName', 'nationality', 'passportNo', 'issueDate', 'expiryDate', 'birthDate', 'sex'];
+        }
+        return ['surname', 'givenNames', 'passportNo', 'nationality', 'birthDate', 'sex', 'expiryDate', 'personalNo', 'issuingCountry'];
+      }
+
+      function renderRecords() {
+        const s = t();
+        updateSummary();
+        const container = $('recordsContainer');
+        container.innerHTML = '';
+
+        const visibleFields = getVisibleCardFields();
+
+        state.records.forEach((rec, idx) => {
+          const hasWarning = !rec.manualVerified && rec.invalidFields.length > 0;
+          const card = document.createElement('article');
+          card.className = `bg-white rounded-2xl border p-3.5 sm:p-4 shadow-sm transition ${
+            hasWarning ? 'border-amber-300 bg-amber-50/30' : 'border-slate-200'
+          }`;
+
+          const header = document.createElement('div');
+          header.className = 'flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100';
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-2 min-w-0';
+
+          const indexBadge = document.createElement('span');
+          indexBadge.className = 'w-6 h-6 rounded-full bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center shrink-0';
+          indexBadge.textContent = String(idx + 1);
+
+          const countryText = getCountryDisplay(rec.nationality || rec.issuingCountry);
+          const statusHtml = hasWarning
+            ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">${escapeHtml(s.statusCheckError)}</span>`
+            : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">${escapeHtml(rec.manualVerified ? s.statusManualOk : s.statusVerified)}</span>`;
+
+          const countryHtml = countryText
+            ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-indigo-50 text-indigo-800 border border-indigo-100">${escapeHtml(countryText)}</span>`
+            : '';
+
+          const titleWrap = document.createElement('div');
+          titleWrap.className = 'min-w-0';
+          titleWrap.innerHTML = `
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${statusHtml}
+              ${countryHtml}
+              <span class="text-xs text-slate-500 truncate max-w-[160px]">${escapeHtml(rec.sourceName)}</span>
+            </div>
+          `;
+          left.appendChild(indexBadge);
+          left.appendChild(titleWrap);
+
+          const right = document.createElement('div');
+          right.className = 'flex items-center gap-1 shrink-0';
+
+          if (rec.previewUrl) {
+            const viewBtn = document.createElement('button');
+            viewBtn.type = 'button';
+            viewBtn.className = 'p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 transition';
+            viewBtn.innerHTML = '<i data-lucide="image" class="w-4 h-4"></i>';
+            viewBtn.addEventListener('click', () => {
+              $('imgPreviewTitle').textContent = s.previewTitle(idx + 1, rec.sourceName);
+              $('imgPreviewEl').src = rec.previewUrl;
+              $('imgPreviewModal').classList.remove('hidden');
+            });
+            right.appendChild(viewBtn);
+          }
+
+          if (hasWarning) {
+            const okBtn = document.createElement('button');
+            okBtn.type = 'button';
+            okBtn.className = 'px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold hover:bg-emerald-100 transition whitespace-nowrap';
+            okBtn.textContent = s.btnConfirmOk;
+            okBtn.addEventListener('click', () => {
+              rec.manualVerified = true;
+              renderRecords();
+            });
+            right.appendChild(okBtn);
+          }
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition';
+          delBtn.innerHTML = '<i data-lucide="trash-2" class="w-4 h-4"></i>';
+          delBtn.addEventListener('click', () => {
+            state.records = state.records.filter(r => r.id !== rec.id);
+            renderRecords();
+          });
+          right.appendChild(delBtn);
+
+          header.appendChild(left);
+          header.appendChild(right);
+          card.appendChild(header);
+
+          const grid = document.createElement('div');
+          grid.className = state.preset === 'company'
+            ? 'grid grid-cols-2 sm:grid-cols-4 gap-2.5'
+            : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5';
+
+          visibleFields.forEach(key => {
+            const isFlagged = !rec.manualVerified && rec.invalidFields.includes(key);
+            const labelEl = document.createElement('label');
+            labelEl.className = key === 'fullName' ? 'block col-span-2 sm:col-span-2' : 'block';
+
+            const labelText = document.createElement('span');
+            labelText.className = `text-[11px] font-medium block mb-1 truncate ${isFlagged ? 'text-amber-800 font-semibold' : 'text-slate-600'}`;
+            labelText.textContent = isFlagged ? `${getFieldLabel(key)} *` : getFieldLabel(key);
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = key === 'nationality' ? formatNationalityForExport(rec[key]) : (rec[key] || '');
+            if (key === 'issueDate') {
+              input.placeholder = s.issueDatePlaceholder;
+            }
+            input.className = `w-full px-2.5 py-1.5 rounded-lg border outline-none transition ${
+              isFlagged
+                ? 'border-amber-400 bg-amber-50 focus:ring-2 focus:ring-amber-400'
+                : 'border-slate-200 bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100'
+            }`;
+            if (key === 'passportNo' || key === 'personalNo' || key === 'issuingCountry') {
+              input.classList.add('mono');
+            }
+            input.addEventListener('input', () => {
+              rec[key] = input.value;
+              if (key === 'surname' || key === 'givenNames') {
+                rec.fullName = [rec.surname, rec.givenNames].filter(Boolean).join(' ').trim();
+              }
+            });
+
+            labelEl.appendChild(labelText);
+            labelEl.appendChild(input);
+            grid.appendChild(labelEl);
+          });
+
+          card.appendChild(grid);
+
+          if (rec.rawMrz) {
+            const details = document.createElement('details');
+            details.className = 'mt-2.5 pt-2 border-t border-slate-100';
+            details.innerHTML = `
+              <summary class="text-[11px] text-slate-400 cursor-pointer hover:text-slate-600 select-none">${escapeHtml(s.rawMrzSummary)}</summary>
+              <pre class="mt-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[10px] sm:text-xs mono text-slate-600 overflow-x-auto whitespace-pre-wrap break-all">${escapeHtml(rec.rawMrz)}</pre>
+            `;
+            card.appendChild(details);
+          }
+
+          container.appendChild(card);
+        });
+
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function colToIndex(letter) {
+        let col = 0;
+        const s = String(letter || '').toUpperCase().trim();
+        for (let i = 0; i < s.length; i++) col = col * 26 + (s.charCodeAt(i) - 64);
+        return col;
+      }
+
+      function getSortedMappedFields() {
+        return FIELD_DEFS
+          .filter(f => state.columnMapping[f.key])
+          .map(f => ({
+            ...f,
+            label: getFieldLabel(f.key),
+            col: state.columnMapping[f.key],
+            colIdx: colToIndex(state.columnMapping[f.key])
+          }))
+          .sort((a, b) => a.colIdx - b.colIdx);
+      }
+
+      function getExportValue(rec, key) {
+        if (key === 'nationality') return formatNationalityForExport(rec[key]);
+        if (key === 'fullName') return rec.fullName || [rec.surname, rec.givenNames].filter(Boolean).join(' ').trim();
+        return rec[key] || '';
+      }
+
+      async function copyTsv() {
+        if (!state.records.length) return;
+        const mapped = getSortedMappedFields();
+        if (!mapped.length) {
+          showToast(t().toastNoMapping);
+          return;
+        }
+        const rows = [];
+        if ($('copyHeaderToggle').checked) rows.push(mapped.map(f => f.label).join('\t'));
+        state.records.forEach(rec => {
+          rows.push(mapped.map(f => String(getExportValue(rec, f.key)).replace(/[\t\r\n]+/g, ' ')).join('\t'));
+        });
+        const tsv = rows.join('\n');
+
+        let copied = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(tsv); copied = true; } catch (_) {}
+        }
+        if (!copied) {
+          const ta = document.createElement('textarea');
+          ta.value = tsv;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          try { copied = document.execCommand('copy'); } catch (_) {}
+          document.body.removeChild(ta);
+        }
+        showToast(copied ? t().toastCopied(state.records.length) : t().toastCopyFail, 3200);
+      }
+
+      async function exportExcel() {
+        if (!state.records.length) return;
+        if (typeof ExcelJS === 'undefined') {
+          showToast(t().toastExcelMissing);
+          return;
+        }
+        const mapped = getSortedMappedFields();
+        if (!mapped.length) {
+          showToast(t().toastNoMapping);
+          return;
+        }
+
+        try {
+          const s = t();
+          const workbook = new ExcelJS.Workbook();
+          let worksheet;
+
+          if (state.templateBuffer) {
+            await workbook.xlsx.load(state.templateBuffer);
+            const sheetIdx = parseInt($('sheetSelect').value, 10) || 0;
+            worksheet = workbook.worksheets[sheetIdx] || workbook.worksheets[0];
+          } else {
+            worksheet = workbook.addWorksheet(s.excelSheetName);
+            const headerRow = worksheet.getRow(1);
+            mapped.forEach(f => {
+              const cell = headerRow.getCell(f.colIdx);
+              cell.value = f.label;
+              cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4F46E5' } };
+              cell.alignment = { vertical: 'middle', horizontal: 'center' };
+              cell.border = {
+                top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+              };
+              worksheet.getColumn(f.colIdx).width = f.key === 'fullName' ? 24 : (f.key === 'personalNo' ? 20 : 15);
+            });
+            headerRow.height = 24;
+          }
+
+          const startRow = state.templateBuffer ? Math.max(1, parseInt($('startRowInput').value, 10) || 2) : 2;
+          state.records.forEach((rec, i) => {
+            const row = worksheet.getRow(startRow + i);
+            const hasWarning = !rec.manualVerified && rec.invalidFields.length > 0;
+            mapped.forEach(f => {
+              const cell = row.getCell(f.colIdx);
+              cell.value = getExportValue(rec, f.key);
+              if (!state.templateBuffer) {
+                cell.font = { size: 11 };
+                cell.border = {
+                  top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                  bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                  left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+                  right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+                };
+                if (hasWarning && rec.invalidFields.includes(f.key)) {
+                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+                } else if (i % 2 === 1) {
+                  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+                }
+              }
+            });
+          });
+
+          const buffer = await workbook.xlsx.writeBuffer();
+          const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const stamp = new Date().toISOString().slice(0, 10);
+          a.href = url;
+          a.download = state.templateName ? s.excelFilePrefix(state.templateName) : s.excelFileName(stamp);
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast(s.toastExportOk(state.records.length));
+        } catch (err) {
+          showToast(t().toastExportFail(err.message || ''), 3500);
+        }
+      }
+
+      async function handleTemplateUpload(file) {
+        if (!file) return;
+        if (typeof ExcelJS === 'undefined') {
+          showToast(t().toastExcelMissing);
+          return;
+        }
+        try {
+          const buf = await file.arrayBuffer();
+          const wb = new ExcelJS.Workbook();
+          await wb.xlsx.load(buf);
+          state.templateBuffer = buf;
+          state.templateName = file.name;
+          state.templateSheets = wb.worksheets.map((ws, idx) => ({ idx, name: ws.name }));
+          $('templateFileName').textContent = file.name;
+          $('templateBadge').classList.remove('hidden');
+          $('clearTemplateBtn').classList.remove('hidden');
+          applyLanguage();
+          showToast(t().toastTemplateOk(file.name));
+        } catch (_) {
+          showToast(t().toastTemplateFail, 3500);
+        }
+      }
+
+      // Events
+      $('langSelect').addEventListener('change', e => {
+        state.lang = e.target.value;
+        try { localStorage.setItem('passport_excel_lang', state.lang); } catch (_) {}
+        applyLanguage();
+      });
+
+      $('presetCompanyBtn').addEventListener('click', () => applyPreset('company', false));
+      $('presetSplitBtn').addEventListener('click', () => applyPreset('split', false));
+
+      $('nationalityFmtSelect').addEventListener('change', e => {
+        state.nationalityFormat = e.target.value;
+        renderRecords();
+      });
+
+      $('togglePrivacyBtn').addEventListener('click', () => {
+        const detail = $('privacyDetail');
+        detail.classList.toggle('hidden');
+        $('togglePrivacyBtn').textContent = detail.classList.contains('hidden') ? t().showDetail : t().hideDetail;
+      });
+
+      $('preloadEngineBtn').addEventListener('click', () => {
+        ensureWorker().catch(err => showToast(err.message || t().engineError, 3500));
+      });
+
+      $('loadSampleBtn').addEventListener('click', () => {
+        const names = t().sampleNames;
+        const twn = parseTD3('P<TWNCHEN<<DA<MING<<<<<<<<<<<<<<<<<<<<<<<<<<', '3000000011TWN9001016M3201012A123456789<<<<44');
+        const kor = parseTD3('P<KORKIM<<MIN<JI<<<<<<<<<<<<<<<<<<<<<<<<<<<<', 'M123A45674KOR9605121F3305120<<<<<<<<<<<<<<08');
+        const jpn = parseTD3('P<JPNSATO<<HARUKA<<<<<<<<<<<<<<<<<<<<<<<<<<<', 'TR12345670JPN9211035F3111034<<<<<<<<<<<<<<02');
+
+        addRecord({ ...twn, sourceName: names.twn, invalidFields: [] });
+        addRecord({ ...kor, sourceName: names.kor, invalidFields: [] });
+        addRecord({ ...jpn, passportNo: 'TR1234568', sourceName: names.jpn, invalidFields: ['passportNo'] });
+        renderRecords();
+        showToast(t().toastSampleLoaded, 3200);
+      });
+
+      $('photoInput').addEventListener('change', e => handlePhotos(e.target.files));
+
+      $('toggleTemplateBtn').addEventListener('click', () => {
+        const panel = $('templatePanel');
+        const isHidden = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !isHidden);
+        $('templateChevron').style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      $('templateInput').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (file) handleTemplateUpload(file);
+        e.target.value = '';
+      });
+
+      $('clearTemplateBtn').addEventListener('click', () => {
+        state.templateBuffer = null;
+        state.templateName = '';
+        state.templateSheets = [];
+        $('templateFileName').textContent = '';
+        $('templateBadge').classList.add('hidden');
+        $('clearTemplateBtn').classList.add('hidden');
+        applyLanguage();
+        showToast(t().toastTemplateCleared);
+      });
+
+      $('resetMappingBtn').addEventListener('click', () => {
+        applyPreset(state.preset, true);
+        showToast(t().toastMappingReset);
+      });
+
+      $('addEmptyRowBtn').addEventListener('click', () => {
+        addRecord({ sourceName: t().manualAddedSource, invalidFields: [] });
+        renderRecords();
+      });
+
+      $('clearAllBtn').addEventListener('click', () => $('confirmModal').classList.remove('hidden'));
+      $('cancelClearBtn').addEventListener('click', () => $('confirmModal').classList.add('hidden'));
+      $('confirmClearBtn').addEventListener('click', () => {
+        state.records = [];
+        $('confirmModal').classList.add('hidden');
+        renderRecords();
+        showToast(t().toastCleared);
+      });
+
+      $('openMrzModalBtn').addEventListener('click', () => {
+        $('mrzModal').classList.remove('hidden');
+        $('mrzInputArea').focus();
+      });
+      function closeMrzModal() { $('mrzModal').classList.add('hidden'); }
+      $('closeMrzModalBtn').addEventListener('click', closeMrzModal);
+      $('cancelMrzBtn').addEventListener('click', closeMrzModal);
+      $('parseMrzBtn').addEventListener('click', () => {
+        const raw = $('mrzInputArea').value.trim();
+        const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(l => l.length >= 25);
+        if (lines.length < 2) {
+          showToast(t().toastMrzTooShort);
+          return;
+        }
+        let added = 0;
+        for (let i = 0; i + 1 < lines.length; i += 2) {
+          const parsed = parseTD3(lines[i], lines[i + 1]);
+          addRecord({ ...parsed, sourceName: t().mrzAddedSource(added + 1) });
+          added++;
+        }
+        $('mrzInputArea').value = '';
+        closeMrzModal();
+        renderRecords();
+        showToast(t().toastMrzAdded(added));
+      });
+
+      $('closeImgPreviewBtn').addEventListener('click', () => $('imgPreviewModal').classList.add('hidden'));
+      $('imgPreviewModal').addEventListener('click', e => {
+        if (e.target === $('imgPreviewModal')) $('imgPreviewModal').classList.add('hidden');
+      });
+
+      $('copyTsvBtn').addEventListener('click', copyTsv);
+      $('exportExcelBtn').addEventListener('click', exportExcel);
+
+      applyLanguage();
+      if (window.lucide) lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
